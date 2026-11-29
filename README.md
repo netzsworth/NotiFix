@@ -1,10 +1,10 @@
+<p align="center"><img src="https://i.ibb.co/F4RqYKpQ/Untitled-2.png" alt="NotiFix Banner"></p>
+
 # NotiFix - Solve your notification issue on CN Xiaomi devices
 
 NotiFix stops mainland China Xiaomi HyperOS from killing your apps in the background and breaking Firebase Cloud Messaging (FCM), so push notifications arrive on time again.
 
 ## Why NotiFix?
-
-<p align="center"><img src="https://i.ibb.co/F4RqYKpQ/Untitled-2.png" alt="NotiFix Banner"></p>
 
 Xiaomi devices running the China-region build of HyperOS are very aggressive about background app management. Even with Google services installed, you may run into:
 
