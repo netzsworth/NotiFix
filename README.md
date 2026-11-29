@@ -4,6 +4,8 @@ NotiFix stops mainland China Xiaomi HyperOS from killing your apps in the backgr
 
 ## Why NotiFix?
 
+<p align="center"><img src="https://i.ibb.co/F4RqYKpQ/Untitled-2.png" alt="NotiFix Banner"></p>
+
 Xiaomi devices running the China-region build of HyperOS are very aggressive about background app management. Even with Google services installed, you may run into:
 
 - FCM connections being dropped, so messages from Telegram, Gmail, Signal, banking apps and others arrive late or never
