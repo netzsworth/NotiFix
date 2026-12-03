@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
@@ -16,6 +17,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.format.DateUtils
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -39,6 +41,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -48,6 +52,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FilterList
@@ -70,17 +75,21 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.style.TextOverflow
@@ -157,6 +166,8 @@ class MainActivity : ComponentActivity() {
 
     private var canWriteSettings by mutableStateOf(false)
     private var isMonitoring by mutableStateOf(false)
+    private var overwriteCount by mutableLongStateOf(0L)
+    private var lastOverwriteAt by mutableLongStateOf(0L)
     private var currentValue by mutableStateOf<String?>(null)
     private var settingAvailable by mutableStateOf(false)
     private var monitoringError by mutableStateOf<String?>(null)
@@ -207,6 +218,7 @@ class MainActivity : ComponentActivity() {
     private data class ShizukuTweaksConfirmation(
         val packages: List<String>,
         val previousPackages: List<String>,
+        val gmsOnly: Boolean = false,
     )
     private var tweaksConfirmation by mutableStateOf<ShizukuTweaksConfirmation?>(null)
 
@@ -262,6 +274,15 @@ class MainActivity : ComponentActivity() {
             refreshCurrentValue()
         }
     }
+    private val protectionStatsListener =
+        SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (
+                key == SettingProtection.OVERWRITE_COUNT ||
+                key == SettingProtection.LAST_OVERWRITE_AT
+            ) {
+                refreshOverwriteStats()
+            }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -288,6 +309,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        preferences.registerOnSharedPreferenceChangeListener(protectionStatsListener)
         contentResolver.registerContentObserver(
             Settings.System.getUriFor(SettingProtection.SETTING_KEY),
             false,
@@ -309,6 +331,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        preferences.unregisterOnSharedPreferenceChangeListener(protectionStatsListener)
         contentResolver.unregisterContentObserver(settingObserver)
         unregisterReceiver(packageChangeReceiver)
         super.onStop()
@@ -349,34 +372,47 @@ class MainActivity : ComponentActivity() {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             bottomBar = {
-                NavigationBar {
-                    NavigationBarItem(
-                        selected = selectedTab == 0,
-                        onClick = {
-                            selectedTab = 0
-                            showDebloater = false
-                        },
-                        icon = { Icon(Icons.Default.Home, contentDescription = null) },
-                        label = { Text("Home") },
-                    )
-                    NavigationBarItem(
-                        selected = selectedTab == 1,
-                        onClick = {
-                            selectedTab = 1
-                            showDebloater = false
-                        },
-                        icon = { Icon(Icons.Default.CheckCircle, contentDescription = null) },
-                        label = { Text("Protected Apps") },
-                    )
-                    NavigationBarItem(
-                        selected = selectedTab == 2 && !showDebloater,
-                        onClick = {
-                            selectedTab = 2
-                            showDebloater = false
-                        },
-                        icon = { Icon(Icons.Default.Build, contentDescription = null) },
-                        label = { Text("Tools") },
-                    )
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    shape = RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    shadowElevation = 3.dp,
+                ) {
+                    NavigationBar(
+                        containerColor = Color.Transparent,
+                        windowInsets = WindowInsets(0.dp),
+                    ) {
+                        NavigationBarItem(
+                            selected = selectedTab == 0,
+                            onClick = {
+                                selectedTab = 0
+                                showDebloater = false
+                            },
+                            icon = { Icon(Icons.Default.Home, contentDescription = null) },
+                            label = { Text("Home") },
+                        )
+                        NavigationBarItem(
+                            selected = selectedTab == 1,
+                            onClick = {
+                                selectedTab = 1
+                                showDebloater = false
+                            },
+                            icon = { Icon(Icons.Default.CheckCircle, contentDescription = null) },
+                            label = { Text("Protected Apps") },
+                        )
+                        NavigationBarItem(
+                            selected = selectedTab == 2,
+                            onClick = {
+                                selectedTab = 2
+                                showDebloater = false
+                            },
+                            icon = { Icon(Icons.Default.Build, contentDescription = null) },
+                            label = { Text("Tools") },
+                        )
+                    }
                 }
             },
         ) { innerPadding ->
@@ -398,10 +434,24 @@ class MainActivity : ComponentActivity() {
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            "This applies app-ops and Doze whitelist tweaks via Shizuku for " +
-                                "${confirmation.packages.size} protected apps.",
+                            if (confirmation.gmsOnly) {
+                                "This applies app-ops and Doze whitelist tweaks only to Google Play services " +
+                                    "and Google Services Framework. Protected apps won't be changed."
+                            } else {
+                                "This applies app-ops and Doze whitelist tweaks via Shizuku for " +
+                                    "${confirmation.packages.size} protected apps."
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                         )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = confirmation.gmsOnly,
+                                onCheckedChange = { checked ->
+                                    tweaksConfirmation = confirmation.copy(gmsOnly = checked)
+                                },
+                            )
+                            Text("Apply to GMS only")
+                        }
                         Text(
                             "Please review the following before continuing:",
                             style = MaterialTheme.typography.labelMedium,
@@ -425,7 +475,10 @@ class MainActivity : ComponentActivity() {
                 confirmButton = {
                     TextButton(onClick = {
                         tweaksConfirmation = null
-                        applyShizukuTweaks(confirmation.packages, confirmation.previousPackages)
+                        applyShizukuTweaks(
+                            packages = if (confirmation.gmsOnly) emptyList() else confirmation.packages,
+                            previousPackages = confirmation.previousPackages,
+                        )
                     }) { Text("Apply") }
                 },
                 dismissButton = {
@@ -502,7 +555,6 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun ToolsScreen(modifier: Modifier = Modifier) {
-        val expandedState = remember { mutableStateOf(false) }
         Box(
             modifier = modifier.fillMaxSize(),
             contentAlignment = Alignment.TopCenter,
@@ -514,41 +566,13 @@ class MainActivity : ComponentActivity() {
                     .padding(horizontal = 20.dp, vertical = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text("Tools", style = MaterialTheme.typography.headlineLarge)
-                        Text(
-                            "Extra utilities for diagnosing and fixing notification delivery.",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Box {
-                        IconButton(onClick = { expandedState.value = true }) {
-                            Icon(Icons.Default.Menu, contentDescription = "Tools menu")
-                        }
-                        DropdownMenu(
-                            expanded = expandedState.value,
-                            onDismissRequest = { expandedState.value = false },
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("Debloater") },
-                                leadingIcon = { Icon(Icons.Default.FilterList, contentDescription = null) },
-                                onClick = {
-                                    expandedState.value = false
-                                    selectedTab = 2
-                                    showDebloater = true
-                                },
-                            )
-                        }
-                    }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Tools", style = MaterialTheme.typography.headlineLarge)
+                    Text(
+                        "Extra utilities for diagnosing and fixing notification delivery.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 Card(
                     modifier = Modifier
@@ -587,6 +611,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun DebloaterScreen(modifier: Modifier = Modifier) {
         val filterDialogExpanded = remember { mutableStateOf(false) }
+        var selectedDebloatDetails by remember { mutableStateOf<DebloatApp?>(null) }
         val screenMenuExpanded = remember { mutableStateOf(false) }
         val listFilterOptions = remember(debloatEntriesCache) {
             debloatEntriesCache.orEmpty().mapTo(mutableSetOf()) { it.list }
@@ -789,6 +814,7 @@ class MainActivity : ComponentActivity() {
                                 app = app,
                                 selected = app.entry.id in debloatSelectedPackages,
                                 busy = app.entry.id in debloatUninstalling || app.entry.id in debloatRestoring,
+                                onClick = { selectedDebloatDetails = app },
                                 onToggle = {
                                     debloatSelectedPackages = if (app.entry.id in debloatSelectedPackages) {
                                         debloatSelectedPackages - app.entry.id
@@ -909,6 +935,12 @@ class MainActivity : ComponentActivity() {
                         },
                     )
                 }
+            }
+            selectedDebloatDetails?.let { app ->
+                DebloatDetailsDialog(
+                    app = app,
+                    onDismiss = { selectedDebloatDetails = null },
+                )
             }
         }
     }
@@ -1041,56 +1073,121 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun ProtectionCard() {
-        Card(modifier = Modifier.fillMaxWidth()) {
+        val protectedPackages = SettingProtection.parsePackageList(currentValue)
+        val packageCount = protectedPackages.size
+        val protectionTitle = when {
+            !isMonitoring -> "Protection inactive"
+            shizukuPermissionGranted -> "Protection active (with Shizuku)"
+            else -> "Protection active"
+        }
+        val lastOverwriteLabel = if (lastOverwriteAt == 0L) {
+            "Never"
+        } else {
+            DateUtils.getRelativeTimeSpanString(
+                lastOverwriteAt,
+                System.currentTimeMillis(),
+                DateUtils.MINUTE_IN_MILLIS,
+            ).toString()
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ),
+        ) {
             Column(
                 modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Protection", style = MaterialTheme.typography.titleMedium)
+                    Icon(
+                        imageVector = if (isMonitoring) {
+                            Icons.Default.CheckCircle
+                        } else {
+                            Icons.Default.Cancel
+                        },
+                        contentDescription = null,
+                        modifier = Modifier.size(36.dp),
+                        tint = if (isMonitoring) {
+                            MaterialTheme.colorScheme.tertiary
+                        } else {
+                            MaterialTheme.colorScheme.error
+                        },
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            if (isMonitoring) "Watching for changes" else "Not active",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            protectionTitle,
+                            style = MaterialTheme.typography.titleMedium,
                         )
+                        if (settingAvailable) {
+                            Text(
+                                "$packageCount ${if (packageCount == 1) "app" else "apps"} in the protection list",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
-                    Text(
-                        if (isMonitoring) "ON" else "OFF",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (isMonitoring) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
                 }
-                if (settingAvailable) {
-                    val protectedPackages = SettingProtection.parsePackageList(currentValue)
-                    val packageCount = protectedPackages.size
-                    Text(
-                        "$packageCount ${if (packageCount == 1) "app" else "apps"} in the protected list",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Text(
-                        if (SettingProtection.GOOGLE_PLAY_SERVICES_PACKAGE in protectedPackages) {
-                            "Google Play services is included"
-                        } else {
-                            "Google Play services will be added when protection starts"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
+                if (!settingAvailable) {
                     Text(
                         "This device doesn't expose the required settings key. NotiFix is only designed for CN Xiaomi devices.",
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodyMedium,
                     )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(28.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                "Overwrites",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                "$overwriteCount ${if (overwriteCount == 1L) "time" else "times"}",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(28.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                "Last overwrite",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                lastOverwriteLabel,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1226,6 +1323,7 @@ class MainActivity : ComponentActivity() {
         canWriteSettings = SettingProtection.canWriteSystemSettings(this)
         isMonitoring = preferences.getBoolean(SettingProtection.MONITORING_ENABLED, false)
         monitoringError = preferences.getString(SettingProtection.ERROR_MESSAGE, null)
+        refreshOverwriteStats()
         refreshCurrentValue()
         refreshShizukuState()
     }
@@ -1257,6 +1355,11 @@ class MainActivity : ComponentActivity() {
                     (error.message ?: "unknown error")
             }
         }
+    }
+
+    private fun refreshOverwriteStats() {
+        overwriteCount = preferences.getLong(SettingProtection.OVERWRITE_COUNT, 0L)
+        lastOverwriteAt = preferences.getLong(SettingProtection.LAST_OVERWRITE_AT, 0L)
     }
 
     private fun refreshCurrentValue() {
@@ -1522,11 +1625,6 @@ class MainActivity : ComponentActivity() {
         monitoringError = null
         isMonitoring = true
         startGmsWatchdogIfNeeded()
-        // Never apply Shizuku tweaks silently right after protection starts —
-        // ask the user first via the confirmation dialog.
-        if (ShizukuOptimizer.hasPermission()) {
-            confirmShizukuTweaks()
-        }
     }
 
     private fun updateProtectedSystemSetting(
@@ -1991,6 +2089,7 @@ class MainActivity : ComponentActivity() {
         app: DebloatApp,
         selected: Boolean,
         busy: Boolean,
+        onClick: () -> Unit,
         onToggle: () -> Unit,
     ) {
         val statusText = when {
@@ -2021,7 +2120,7 @@ class MainActivity : ComponentActivity() {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(enabled = !busy, onClick = onToggle)
+                .clickable(enabled = !busy, onClick = onClick)
                 .padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -2071,6 +2170,68 @@ class MainActivity : ComponentActivity() {
                 onCheckedChange = { onToggle() },
                 enabled = !busy,
             )
+        }
+    }
+
+    @Composable
+    private fun DebloatDetailsDialog(
+        app: DebloatApp,
+        onDismiss: () -> Unit,
+    ) {
+        val status = when {
+            app.isRestorable -> "Uninstalled for user"
+            app.isDisabled -> "Disabled"
+            app.isInstalled && app.isSystemApp -> "System app"
+            app.isInstalled -> "User app"
+            else -> "Not installed on device"
+        }
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(app.label, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        app.entry.id,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    DebloatDetail("Device status", status)
+                    DebloatDetail("UDA list", app.entry.list)
+                    app.entry.removal.takeIf(String::isNotBlank)?.let {
+                        DebloatDetail("Removal recommendation", it)
+                    }
+                    app.entry.description.takeIf(String::isNotBlank)?.let {
+                        DebloatDetail("Description", it)
+                    }
+                    app.entry.labels.takeIf(List<String>::isNotEmpty)?.let {
+                        DebloatDetail("Labels", it.joinToString(", "))
+                    }
+                    app.entry.dependencies.takeIf(List<String>::isNotEmpty)?.let {
+                        DebloatDetail("Dependencies", it.joinToString(", "))
+                    }
+                    app.entry.neededBy.takeIf(List<String>::isNotEmpty)?.let {
+                        DebloatDetail("Needed by", it.joinToString(", "))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = onDismiss) { Text("Close") }
+            },
+        )
+    }
+
+    @Composable
+    private fun DebloatDetail(label: String, value: String) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(value, style = MaterialTheme.typography.bodyMedium)
         }
     }
 

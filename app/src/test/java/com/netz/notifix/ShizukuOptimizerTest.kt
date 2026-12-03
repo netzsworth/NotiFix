@@ -45,6 +45,20 @@ class ShizukuOptimizerTest {
     }
 
     @Test
+    fun buildCommands_withNoAppPackagesOnlyTweaksGmsCorePackages() {
+        assertEquals(
+            listOf(
+                "cmd appops set com.google.android.gms WAKE_LOCK allow",
+                "cmd appops set com.google.android.gms RUN_ANY_IN_BACKGROUND allow",
+                "cmd appops set com.google.android.gsf RUN_ANY_IN_BACKGROUND allow",
+                "dumpsys deviceidle whitelist +com.google.android.gms",
+                "dumpsys deviceidle whitelist +com.google.android.gsf",
+            ),
+            ShizukuOptimizer.buildCommands(emptyList()),
+        )
+    }
+
+    @Test
     fun gmsCorePackages_excludesPersistentProcessNameThatIsNotAnInstalledPackage() {
         assertFalse("com.google.android.gms.persistent" in ShizukuOptimizer.GMS_CORE_PACKAGES)
     }

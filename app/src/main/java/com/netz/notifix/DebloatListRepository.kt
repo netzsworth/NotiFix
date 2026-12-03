@@ -13,6 +13,8 @@ internal data class DebloatEntry(
     val description: String,
     val removal: String,
     val labels: List<String>,
+    val dependencies: List<String> = emptyList(),
+    val neededBy: List<String> = emptyList(),
 )
 
 internal object DebloatListRepository {
@@ -93,12 +95,20 @@ internal object DebloatListRepository {
             }
             val data = entries.getJSONObject(packageName)
             val labels = data.getJSONArray("labels")
+            val dependencies = data.optJSONArray("dependencies")
+            val neededBy = data.optJSONArray("neededBy")
             DebloatEntry(
                 id = packageName,
                 list = data.getString("list"),
                 description = data.getString("description"),
                 removal = data.getString("removal"),
                 labels = List(labels.length()) { index -> labels.getString(index) },
+                dependencies = dependencies?.let { values ->
+                    List(values.length()) { index -> values.getString(index) }
+                }.orEmpty(),
+                neededBy = neededBy?.let { values ->
+                    List(values.length()) { index -> values.getString(index) }
+                }.orEmpty(),
             )
         }.sortedBy(DebloatEntry::id).toList()
     }

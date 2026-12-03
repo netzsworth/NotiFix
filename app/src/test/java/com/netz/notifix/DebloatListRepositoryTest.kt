@@ -7,7 +7,7 @@ class DebloatListRepositoryTest {
     @Test
     fun parse_keepsUdaClassificationAndLabels() {
         val entries = DebloatListRepository.parse(
-            """{"com.example.app":{"list":"Oem","description":"Optional app","dependencies":[],"neededBy":[],"labels":["ads","tracking"],"removal":"Advanced"}}""",
+            """{"com.example.app":{"list":"Oem","description":"Optional app","dependencies":["com.example.dependency"],"neededBy":["com.example.consumer"],"labels":["ads","tracking"],"removal":"Advanced"}}""",
         )
 
         assertEquals(
@@ -17,6 +17,8 @@ class DebloatListRepositoryTest {
                 description = "Optional app",
                 removal = "Advanced",
                 labels = listOf("ads", "tracking"),
+                dependencies = listOf("com.example.dependency"),
+                neededBy = listOf("com.example.consumer"),
             ),
             entries.single(),
         )

@@ -27,6 +27,8 @@ object SettingProtection {
     const val HAS_PROTECTED_VALUE = "has_protected_value"
     const val PROTECTED_VALUE = "protected_value"
     const val ERROR_MESSAGE = "error_message"
+    const val OVERWRITE_COUNT = "overwrite_count"
+    const val LAST_OVERWRITE_AT = "last_overwrite_at"
 
     sealed interface DirectWriteResult {
         data object Success : DirectWriteResult
@@ -157,6 +159,16 @@ class SettingsMonitorService : Service() {
             restoreIfChanged()
         }
     }
+    private val settingWatchdogHandler = Handler(Looper.getMainLooper())
+    private val settingWatchdog = object : Runnable {
+        override fun run() {
+            if (destroyed || !preferences.getBoolean(SettingProtection.MONITORING_ENABLED, false)) {
+                return
+            }
+            restoreIfChanged()
+            settingWatchdogHandler.postDelayed(this, SETTING_WATCHDOG_INTERVAL_MS)
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -226,6 +238,8 @@ class SettingsMonitorService : Service() {
             }
         }
         restoreIfChanged()
+        settingWatchdogHandler.removeCallbacks(settingWatchdog)
+        settingWatchdogHandler.postDelayed(settingWatchdog, SETTING_WATCHDOG_INTERVAL_MS)
         return START_STICKY
     }
 
@@ -261,6 +275,7 @@ class SettingsMonitorService : Service() {
         if (!reconcile.needsSystemRestore) {
             return
         }
+        recordOverwrite()
 
         when (
             val directResult = SettingProtection.tryPutSystemSettingDirect(
@@ -284,6 +299,14 @@ class SettingsMonitorService : Service() {
                     stopWithFailure(message)
                 }
             }
+        }
+    }
+
+    private fun recordOverwrite() {
+        val overwriteCount = preferences.getLong(SettingProtection.OVERWRITE_COUNT, 0L)
+        preferences.edit {
+            putLong(SettingProtection.OVERWRITE_COUNT, overwriteCount + 1)
+            putLong(SettingProtection.LAST_OVERWRITE_AT, System.currentTimeMillis())
         }
     }
 
@@ -436,6 +459,7 @@ class SettingsMonitorService : Service() {
 
     override fun onDestroy() {
         destroyed = true
+        settingWatchdogHandler.removeCallbacks(settingWatchdog)
         if (observerRegistered) {
             contentResolver.unregisterContentObserver(settingObserver)
             observerRegistered = false
@@ -455,5 +479,6 @@ class SettingsMonitorService : Service() {
         private const val CHANGE_CHANNEL_ID = "setting_changes"
         private const val NOTIFICATION_ID = 1001
         private const val CHANGE_NOTIFICATION_ID = 1002
+        private const val SETTING_WATCHDOG_INTERVAL_MS = 5_000L
     }
 }
